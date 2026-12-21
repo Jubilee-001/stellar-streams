@@ -42,6 +42,13 @@ export function formatAddress(address: string, chars = 4): string {
   return `${address.slice(0, chars)}...${address.slice(-chars)}`;
 }
 
+/** Shortens an address or id for display (e.g. `GABC...WXYZ`). */
+export function shortAddress(address: string, head = 4, tail = 4): string {
+  if (!address || address.length <= head + tail + 3) return address;
+  const end = tail > 0 ? address.slice(-tail) : '';
+  return `${address.slice(0, head)}...${end}`;
+}
+
 const MAX_NUMBER_FORMATTER_CACHE_SIZE = 256;
 const numberFormatterCache = new Map<string, Intl.NumberFormat>();
 
@@ -598,16 +605,29 @@ export function computeProtocolFee(claimable: bigint, feeBps: number): bigint {
   return (claimable * BigInt(feeBps)) / 10_000n;
 }
 
-/** How much of the stream has vested, expressed in basis points (0–10000). */
+/**
+ * How much of the stream has vested, expressed in basis points (0–10000).
+ *
+ * Pause windows are folded out of the active elapsed time exactly like
+ * `computeVestedAmount`, and the result is clamped to the inclusive `0–10000`
+ * range so a paused, over-vested or malformed schedule can never report
+ * progress outside 0–100%. Ordinary schedules keep the existing truncating
+ * integer division.
+ */
 export function computeProgressBps(schedule: VestingSchedule, now: number): number {
-  const { totalAmount, endTime, startTime } = schedule;
+  const { totalAmount, startTime, endTime, totalPaused = 0, pausedAt } = schedule;
   if (totalAmount <= 0n) return 0;
   if (now <= startTime) return 0;
-  if (now >= endTime) return 10_000;
 
-  const elapsed = BigInt(now - startTime);
-  const duration = BigInt(endTime - startTime);
-  return Number(((elapsed * 10_000n) / duration).valueOf());
+  const duration = endTime - startTime;
+  if (duration <= 0) return 10_000;
+
+  const cappedNow = Math.min(now, endTime);
+  const elapsed = Math.max(0, cappedNow - startTime);
+  const activePause = pausedAt != null && now > pausedAt ? cappedNow - pausedAt : 0;
+  const effectiveElapsed = Math.max(0, elapsed - totalPaused - activePause);
+  const bps = Number((BigInt(effectiveElapsed) * 10_000n) / BigInt(duration));
+  return Math.min(10_000, Math.max(0, bps));
 }
 
 /** Formats basis points as a percentage string (e.g. 2550 -> "25.5%"). */

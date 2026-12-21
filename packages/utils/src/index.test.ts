@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   formatAddress,
+  shortAddress,
   formatLocaleNumber,
   formatStroopsToXlm,
   getNumberFormatter,
@@ -100,6 +101,42 @@ describe('formatAddress', () => {
 
   it('returns short values unchanged', () => {
     expect(formatAddress('GD3W')).toBe('GD3W');
+  });
+});
+
+describe('shortAddress', () => {
+  const ACCOUNT = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
+  const CONTRACT = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
+
+  it('shortens a standard account address to GABC...WXYZ', () => {
+    expect(shortAddress(ACCOUNT)).toBe('GA5Z...KZVN');
+  });
+
+  it('shortens a contract id to GABC...WXYZ', () => {
+    expect(shortAddress(CONTRACT)).toBe('CDLZ...CYSC');
+  });
+
+  it('honors custom head and tail lengths', () => {
+    expect(shortAddress(ACCOUNT, 6, 6)).toBe('GA5ZSE...K4KZVN');
+    expect(shortAddress(ACCOUNT, 2, 2)).toBe('GA...VN');
+  });
+
+  it('returns values shorter than head + tail unchanged', () => {
+    expect(shortAddress('GABC')).toBe('GABC');
+    expect(shortAddress('GABCD')).toBe('GABCD');
+  });
+
+  it('returns non-address strings unchanged when too short to truncate', () => {
+    expect(shortAddress('hello')).toBe('hello');
+    expect(shortAddress('')).toBe('');
+  });
+
+  it('truncates a long non-address string without validating it', () => {
+    expect(shortAddress('not-an-address-string')).toBe('not-...ring');
+  });
+
+  it('omits the tail when tail is zero', () => {
+    expect(shortAddress(ACCOUNT, 8, 0)).toBe('GA5ZSEJY...');
   });
 });
 
@@ -530,6 +567,31 @@ describe('vesting math', () => {
     expect(computeProgressBps(schedule, 1_000)).toBe(10_000);
     expect(formatBps(5_000)).toBe('50%');
     expect(formatBps(2_550)).toBe('25.5%');
+  });
+
+  it('keeps the truncating rounding rule for ordinary progress values', () => {
+    expect(computeProgressBps(schedule, 1)).toBe(10);
+    expect(computeProgressBps(schedule, 333)).toBe(3_330);
+    expect(computeProgressBps(schedule, 999)).toBe(9_990);
+  });
+
+  it('folds paused time out of the progress calculation', () => {
+    // Same pause windows as computeVestedAmount: 500 seconds already paused,
+    // or a pending pause at t=250 evaluated at t=750.
+    expect(computeProgressBps({ ...schedule, totalPaused: 500 }, 1_000)).toBe(5_000);
+    expect(computeProgressBps({ ...schedule, pausedAt: 250 }, 750)).toBe(2_500);
+  });
+
+  it('clamps progress above the total to 100 percent', () => {
+    // A negative pause count credits more than the full duration; the result
+    // must still stop at 10000 basis points.
+    expect(computeProgressBps({ ...schedule, totalPaused: -500 }, 500)).toBe(10_000);
+    expect(computeProgressBps(schedule, 5_000)).toBe(10_000);
+  });
+
+  it('clamps negative vested values to 0 percent', () => {
+    expect(computeProgressBps({ ...schedule, totalPaused: 5_000 }, 500)).toBe(0);
+    expect(computeProgressBps({ ...schedule, totalAmount: -1_000n }, 500)).toBe(0);
   });
 
   it('keeps the pre-pause results when no pause fields are passed', () => {

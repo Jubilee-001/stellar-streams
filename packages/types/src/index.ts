@@ -1,4 +1,5 @@
 import { computeVestedAmount } from '@stellar-starter-kit/utils';
+import type { ContractId } from './branded.js';
 
 export * from './branded.js';
 
@@ -37,8 +38,10 @@ export interface Stream {
   /** Optional external reference (invoice or grant id); empty when none was set. */
   reference: string;
   cancelled: boolean;
-  pausedAt?: number | null;
-  totalPaused?: number;
+  /** Timestamp at which the stream was last paused, or `null` when running. */
+  pausedAt: number | null;
+  /** Total seconds the stream has spent paused. */
+  totalPaused: number;
 }
 
 /** Raw values returned by the Soroban `stream` contract. */
@@ -203,7 +206,7 @@ export interface CreateStreamParams {
   sender: string;
   recipient: string;
   /** Token contract id (C...): the XLM SAC, an issued asset's SAC, or a custom token. */
-  token: string;
+  token: ContractId;
   /**
    * Amount in the token's smallest unit, as a decimal string or a `bigint`.
    *
@@ -559,7 +562,7 @@ export interface CreateEscrowParams {
   payer: string;
   payee: string;
   arbiter: string;
-  token: string;
+  token: ContractId;
   amount: string;
   deadline: string;
 }
